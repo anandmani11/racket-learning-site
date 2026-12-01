@@ -1,0 +1,5 @@
+packages = ["sexpdata"]
+
+[files]
+"./primitives.py" = "./primitives.py"
+"./interpreter.py" = "./interpreter.py"
