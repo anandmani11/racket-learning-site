@@ -35,6 +35,7 @@
     });
 
     let showOutput = false;
+    let outputText = ``;
 
     function adjustWindowSize() {
         if (showOutput) {
@@ -70,6 +71,18 @@
 
         console.log("Outputs:", evalOutputs);
         console.log("Tests:", testOutputs);
+
+        outputText = ``;
+        for (const test of testOutputs) {
+            outputText = outputText + `${test}\n`;
+        }
+
+        outputText = outputText + `\nOutputs:\n`;
+
+        for (const output of evalOutputs) {
+            outputText = outputText + `\n${output}`;
+        }
+        output.setValue(outputText);
 
         showOutput = true;
         adjustWindowSize();
