@@ -1,7 +1,6 @@
 from pathlib import Path
 import sexpdata
 from primitives import is_number
-import math
 
 mode = "isl"
 

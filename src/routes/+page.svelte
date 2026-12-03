@@ -2,7 +2,11 @@
     import { onMount } from "svelte";
 
     let editorTextarea: HTMLTextAreaElement;
+    let run: HTMLButtonElement;
+    let closeOutput: HTMLButtonElement;
     let editor: any;
+    let outputTextArea: HTMLTextAreaElement;
+    let output: any;
 
     onMount(() => {
         const CodeMirror = (window as any).CodeMirror;
@@ -15,7 +19,39 @@
             indentUnit: 2,
             tabSize: 2,
         });
+
+        output = CodeMirror.fromTextArea(outputTextArea, {
+            mode: "scheme",
+            lineNumbers: true,
+            lineNumberFormatter: () => ">",
+            matchBrackets: true,
+            autoCloseBrackets: true,
+            indentUnit: 2,
+            tabSize: 2,
+        });
+
+        editor.setSize("50%", "80vh");
+        output.setSize("50%", "80vh");
     });
+
+    let showOutput = false;
+
+    function adjustWindowSize() {
+        if (showOutput) {
+            editor.setSize("50%", "80vh");
+            output.setSize("50%", "80vh");
+            closeOutput.textContent = "X";
+        } else {
+            editor.setSize("100%", "80vh");
+            output.setSize("0%", "80vh");
+            closeOutput.textContent = "<>";
+        }
+    }
+
+    function toggleOutput() {
+        showOutput = !showOutput;
+        adjustWindowSize();
+    }
 
     function handleRun() {
         if (!editor) return;
@@ -34,6 +70,9 @@
 
         console.log("Outputs:", evalOutputs);
         console.log("Tests:", testOutputs);
+
+        showOutput = true;
+        adjustWindowSize();
     }
 </script>
 
@@ -42,9 +81,14 @@
 </svelte:head>
 
 <h1 class="head">Write Something Intellectual:</h1>
-<button id="run" onclick={handleRun}>Run</button>
-
-<textarea bind:this={editorTextarea} id="racket-editor">
+<div class="controls">
+    <button bind:this={run} id="run" onclick={handleRun}>Run</button>
+    <button bind:this={closeOutput} id="closeOutput" onclick={toggleOutput}>
+        X
+    </button>
+</div>
+<div class="text">
+    <textarea bind:this={editorTextarea} id="racket-editor">
 (define (factorial n)
   (cond
     [(= n 0) 1]
@@ -55,6 +99,8 @@
 (factorial 3)
 (factorial 12)
 </textarea>
+    <textarea readonly bind:this={outputTextArea}></textarea>
+</div>
 
 <svelte:element this="script" type="py" src="./main.py" config="./pyscript.toml"
 ></svelte:element>
@@ -66,10 +112,24 @@
         background-color: #181818;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
             sans-serif;
+        width: 100%;
+        box-sizing: border-box;
     }
 
     .head {
         color: #cccccc;
+    }
+
+    .text {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
+    }
+
+    .controls {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
     }
 
     :global(.CodeMirror) {
