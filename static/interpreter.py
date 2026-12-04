@@ -1,6 +1,7 @@
 from pathlib import Path
 import sexpdata
 from primitives import is_number
+import math
 
 mode = "isl"
 
@@ -64,7 +65,19 @@ class Closure:
     def __init__(self, args, body, env):
         self.args = args  
         self.body = body 
-        self.env = env 
+        self.env = env
+
+class StructInstance:
+    def __init__(self, struct_type, fields):
+        self.type = struct_type
+        self.fields = fields
+
+    def __eq__(self, other):
+        return (
+            isinstance(other, StructInstance)
+            and self.type == other.type
+            and self.fields == other.fields
+        )
 
 # given any SExpr, evaluates and returns what you should do with it
 def eval_exp(exp, env):
@@ -93,6 +106,45 @@ def eval_exp(exp, env):
         elif is_sym(first, 'quote'):
             return exp[1]
 
+        elif is_sym(first, 'define-struct'):
+            if len(exp) != 3 or not isinstance(exp[1], sexpdata.Symbol) or not isinstance(exp[2], list):
+                raise SyntaxError("define-struct: expected a structure name and a list of field names")
+            
+            struct_name = exp[1].value()
+            field_names = [f.value() for f in exp[2]]
+
+            def make_constructor(s_name, f_names):
+                def constructor(*args):
+                    if len(args) != len(f_names):
+                        raise ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
+                    return StructInstance(s_name, dict(zip(f_names, args)))
+                return constructor
+
+            env[f"make-{struct_name}"] = make_constructor(struct_name, field_names)
+
+            def make_predicate(s_name):
+                def predicate(*args):
+                    if len(args) != 1:
+                        raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                    return isinstance(args[0], StructInstance) and args[0].type == s_name
+                return predicate
+
+            env[f"{struct_name}?"] = make_predicate(struct_name)
+
+            def make_selectors(s_name, f_name):
+                def selector(*args):
+                    if len(args) != 1:
+                        raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                    if not isinstance(args[0], StructInstance) or args[0].type != s_name:
+                        raise ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
+                    return args[0].fields[f_name]
+                return selector
+
+            for field in field_names:
+                env[f"{struct_name}-{field}"] = make_selectors(struct_name, field)
+
+            return None
+
         elif is_sym(first, 'local'):
             if mode == "bsl":
                 raise ValueError("Local not supported in BSL") 
@@ -107,7 +159,7 @@ def eval_exp(exp, env):
             return Closure(exp[1], exp[2], env)
         
         elif is_sym(first, 'define'):
-            if isinstance(exp[1], list):
+            if isinstance(exp[1], list) and len(exp) == 3:
                 header = exp[1]
                 func_name = header[0].value()
                 func_args = [param.value() for param in header[1:]]
@@ -117,11 +169,12 @@ def eval_exp(exp, env):
                         if arg in env and (isinstance(env[arg], Closure) or callable(env[arg])):
                             raise ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
                 env[func_name] = Closure(func_args, body, env)
-            elif len(exp) == 3:
+            elif isinstance(exp[1], sexpdata.Symbol) and len(exp) == 3:
                 var_name = exp[1].value()
                 env[var_name] = eval_exp(exp[2], env)
             else:
-                raise ValueError(f"Unknown expression: {exp}")
+                raise SyntaxError(f"define: invalid syntax in {exp}")
+
     
         elif is_sym(first, 'cond'):
             for branch in rest:
