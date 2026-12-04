@@ -8,6 +8,8 @@
     let outputTextArea: HTMLTextAreaElement;
     let output: any;
 
+    let showOutput = $state(false);
+
     onMount(() => {
         const CodeMirror = (window as any).CodeMirror;
 
@@ -28,25 +30,33 @@
             autoCloseBrackets: true,
             indentUnit: 2,
             tabSize: 2,
+            readOnly: "nocursor",
         });
 
-        editor.setSize("50%", "80vh");
-        output.setSize("50%", "80vh");
+        adjustWindowSize();
     });
 
-    let showOutput = false;
     let outputText = ``;
+    let outputTextTest = ``;
+    let outputTextOutput = ``;
 
     function adjustWindowSize() {
+        if (!editor || !output) return;
+
+        const outputWrapper = output.getWrapperElement();
+
         if (showOutput) {
+            closeOutput.textContent = "X";
+            outputWrapper.style.display = "block";
             editor.setSize("50%", "80vh");
             output.setSize("50%", "80vh");
-            closeOutput.textContent = "X";
+            output.refresh();
         } else {
+            closeOutput.textContent = "[]";
+            outputWrapper.style.display = "none";
             editor.setSize("100%", "80vh");
-            output.setSize("0%", "80vh");
-            closeOutput.textContent = "<>";
         }
+        editor.refresh();
     }
 
     function toggleOutput() {
@@ -69,20 +79,18 @@
         const result = run_code(code).toJs();
         const [evalOutputs, testOutputs] = result;
 
-        console.log("Outputs:", evalOutputs);
-        console.log("Tests:", testOutputs);
+        outputTextTest = ``;
+        outputTextOutput = `\nOutputs:\n`;
 
-        outputText = ``;
         for (const test of testOutputs) {
-            outputText = outputText + `${test}\n`;
+            outputTextTest = outputTextTest + `${test}\n`;
         }
-
-        outputText = outputText + `\nOutputs:\n`;
 
         for (const output of evalOutputs) {
-            outputText = outputText + `\n${output}`;
+            outputTextOutput = outputTextOutput + `\n${output}`;
         }
-        output.setValue(outputText);
+
+        output.setValue(outputTextTest + outputTextOutput);
 
         showOutput = true;
         adjustWindowSize();
