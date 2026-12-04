@@ -207,7 +207,8 @@ def eval_exp(exp, env):
             if isinstance(first, sexpdata.Symbol):
                 func_name = first.value()
                 if func_name not in env:
-                    raise ValueError(f"{func_name}: This function has not been defined")
+                    #raise ValueError(f"{func_name}: This function has not been defined")
+                    return ValueError(f"{func_name}: This function has not been defined")
                 else:
                     func = env[func_name]
             else:

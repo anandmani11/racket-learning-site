@@ -20,11 +20,15 @@ def run_code(raw_code):
     env = create_global_env()
 
     eval_outputs = []
+    errors = []
     test_outputs = []    
     for exp in logic:
         evaluated = eval_exp(exp, env)
         if (evaluated != None):
-            eval_outputs.append(evaluated)
+            if (isinstance(evaluated, ValueError)):
+                errors.append(evaluated)
+            else:
+                eval_outputs.append(evaluated)
 
     failed_tests = test_file(tests, env)
     if len(failed_tests) == 0:
@@ -33,6 +37,6 @@ def run_code(raw_code):
         test_outputs.append(f"Ran {len(tests)} tests.\n{len(failed_tests)} of the {len(tests)} tests failed.")
         for test, fail in failed_tests.items():
             test_outputs.append([test, f"Test Failed, {fail}"])
-    return [eval_outputs, test_outputs]
+    return [eval_outputs, test_outputs, errors]
 
 js.window.run_code = run_code

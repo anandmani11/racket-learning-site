@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { error } from "@sveltejs/kit";
     import { onMount } from "svelte";
 
     let editorTextarea: HTMLTextAreaElement;
@@ -36,9 +37,9 @@
         adjustWindowSize();
     });
 
-    let outputText = ``;
     let outputTextTest = ``;
     let outputTextOutput = ``;
+    let outputTextErrors = ``;
 
     function adjustWindowSize() {
         if (!editor || !output) return;
@@ -77,20 +78,28 @@
         }
 
         const result = run_code(code).toJs();
-        const [evalOutputs, testOutputs] = result;
+        const [evalOutputs, testOutputs, errors] = result;
 
         outputTextTest = ``;
         outputTextOutput = `\nOutputs:\n`;
+        outputTextErrors = ``;
 
-        for (const test of testOutputs) {
-            outputTextTest = outputTextTest + `${test}\n`;
+        if (errors.length > 0) {
+            for (const error of errors) {
+                outputTextErrors = outputTextErrors + `${error}\n\n`;
+            }
+            output.setValue(outputTextErrors);
+        } else {
+            for (const test of testOutputs) {
+                outputTextTest = outputTextTest + `${test}\n`;
+            }
+
+            for (const output of evalOutputs) {
+                outputTextOutput = outputTextOutput + `\n${output}`;
+            }
+
+            output.setValue(outputTextTest + outputTextOutput);
         }
-
-        for (const output of evalOutputs) {
-            outputTextOutput = outputTextOutput + `\n${output}`;
-        }
-
-        output.setValue(outputTextTest + outputTextOutput);
 
         showOutput = true;
         adjustWindowSize();
