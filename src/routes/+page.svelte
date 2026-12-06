@@ -1,15 +1,17 @@
 <script lang="ts">
-    import { error } from "@sveltejs/kit";
     import { onMount } from "svelte";
 
     let editorTextarea: HTMLTextAreaElement;
-    let run: HTMLButtonElement;
-    let closeOutput: HTMLButtonElement;
-    let editor: any;
     let outputTextArea: HTMLTextAreaElement;
+    let workspaceEl: HTMLDivElement;
+    let editor: any;
     let output: any;
 
     let showOutput = $state(false);
+    let outputImage = $state<string | null>(null);
+
+    let editorWidthPct = $state(50);
+    let isDragging = $state(false);
 
     onMount(() => {
         const CodeMirror = (window as any).CodeMirror;
@@ -34,35 +36,45 @@
             readOnly: "nocursor",
         });
 
-        adjustWindowSize();
+        editor.setSize("100%", "100%");
+        output.setSize("100%", "100%");
     });
 
-    let outputTextTest = ``;
-    let outputTextOutput = ``;
-    let outputTextErrors = ``;
-
-    function adjustWindowSize() {
-        if (!editor || !output) return;
-
-        const outputWrapper = output.getWrapperElement();
-
-        if (showOutput) {
-            closeOutput.textContent = "X";
-            outputWrapper.style.display = "block";
-            editor.setSize("50%", "80vh");
-            output.setSize("50%", "80vh");
-            output.refresh();
-        } else {
-            closeOutput.textContent = "[]";
-            outputWrapper.style.display = "none";
-            editor.setSize("100%", "80vh");
-        }
-        editor.refresh();
+    function refreshEditors() {
+        setTimeout(() => {
+            editor?.refresh();
+            if (showOutput) output?.refresh();
+        }, 0);
     }
 
     function toggleOutput() {
         showOutput = !showOutput;
-        adjustWindowSize();
+        refreshEditors();
+    }
+
+    function startDrag(e: MouseEvent) {
+        e.preventDefault();
+        isDragging = true;
+    }
+
+    function onMouseMove(e: MouseEvent) {
+        if (!isDragging || !workspaceEl) return;
+
+        const rect = workspaceEl.getBoundingClientRect();
+        const offsetX = e.clientX - rect.left;
+        const newPct = (offsetX / rect.width) * 100;
+
+        // clamp between 15%, 85%
+        editorWidthPct = Math.min(85, Math.max(15, newPct));
+        editor?.refresh();
+        output?.refresh();
+    }
+
+    function stopDrag() {
+        if (isDragging) {
+            isDragging = false;
+            refreshEditors();
+        }
     }
 
     function handleRun() {
@@ -78,47 +90,56 @@
         }
 
         const result = run_code(code).toJs();
-        const [evalOutputs, testOutputs, errors] = result;
+        const [evalOutputs, testOutputs, errors, imageResult] = result;
+        outputImage = imageResult || null;
 
-        outputTextTest = ``;
-        outputTextOutput = `\nOutputs:\n`;
-        outputTextErrors = ``;
+        let outputTextTest = ``;
+        let outputTextOutput = `\nOutputs:\n`;
+        let outputTextErrors = ``;
 
         if (errors.length > 0) {
             for (const error of errors) {
-                outputTextErrors = outputTextErrors + `${error}\n\n`;
+                outputTextErrors += `${error}\n\n`;
             }
             output.setValue(outputTextErrors);
         } else {
             for (const test of testOutputs) {
-                outputTextTest = outputTextTest + `${test}\n`;
+                outputTextTest += `${test}\n`;
             }
 
-            for (const output of evalOutputs) {
-                outputTextOutput = outputTextOutput + `\n${output}`;
+            for (const out of evalOutputs) {
+                outputTextOutput += `\n${out}`;
             }
 
             output.setValue(outputTextTest + outputTextOutput);
         }
 
         showOutput = true;
-        adjustWindowSize();
+        refreshEditors();
     }
 </script>
+
+<svelte:window onmousemove={onMouseMove} onmouseup={stopDrag} />
 
 <svelte:head>
     <title>Racket Learning</title>
 </svelte:head>
 
 <h1 class="head">Write Something Intellectual:</h1>
+
 <div class="controls">
-    <button bind:this={run} id="run" onclick={handleRun}>Run</button>
-    <button bind:this={closeOutput} id="closeOutput" onclick={toggleOutput}>
-        X
+    <button id="run" onclick={handleRun}>Run</button>
+    <button id="closeOutput" onclick={toggleOutput}>
+        {showOutput ? "X" : "[]"}
     </button>
 </div>
-<div class="text">
-    <textarea bind:this={editorTextarea} id="racket-editor">
+
+<div class="workspace" class:dragging={isDragging} bind:this={workspaceEl}>
+    <div
+        class="editor-pane"
+        style:flex={showOutput ? `0 0 ${editorWidthPct}%` : "1 1 100%"}
+    >
+        <textarea bind:this={editorTextarea} id="racket-editor">
 (define (factorial n)
   (cond
     [(= n 0) 1]
@@ -128,8 +149,32 @@
 
 (factorial 3)
 (factorial 12)
-</textarea>
-    <textarea readonly bind:this={outputTextArea}></textarea>
+        </textarea>
+    </div>
+
+    {#if showOutput}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+            class="resizer"
+            role="separator"
+            aria-orientation="vertical"
+            onmousedown={startDrag}
+        ></div>
+    {/if}
+
+    <div class="right-pane" class:hidden={!showOutput}>
+        <div class="image-pane">
+            {#if outputImage}
+                <img src={outputImage} alt="Racket Graphic Output" />
+            {:else}
+                <span class="placeholder">Image Output</span>
+            {/if}
+        </div>
+
+        <div class="console-pane">
+            <textarea readonly bind:this={outputTextArea}></textarea>
+        </div>
+    </div>
 </div>
 
 <svelte:element this="script" type="py" src="./main.py" config="./pyscript.toml"
@@ -148,22 +193,103 @@
 
     .head {
         color: #cccccc;
-    }
-
-    .text {
-        display: flex;
-        gap: 1rem;
-        align-items: center;
+        margin-top: 0;
     }
 
     .controls {
         display: flex;
         gap: 1rem;
         align-items: center;
+        margin-bottom: 1rem;
+    }
+
+    /* Main split container */
+    .workspace {
+        display: flex;
+        height: 80vh;
+        width: 100%;
+    }
+
+    /* Prevent accidental text selection while dragging */
+    .workspace.dragging {
+        user-select: none;
+        cursor: col-resize;
+    }
+
+    .editor-pane {
+        min-width: 0;
+        height: 100%;
+    }
+
+    /* Draggable divider */
+    .resizer {
+        width: 10px;
+        margin: 0 3px;
+        cursor: col-resize;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    /* Subtle visual handle inside the resizer */
+    .resizer::after {
+        content: "";
+        width: 2px;
+        height: 36px;
+        background-color: #3c3c3c;
+        border-radius: 2px;
+        transition:
+            background-color 0.15s,
+            height 0.15s;
+    }
+
+    .resizer:hover::after,
+    .workspace.dragging .resizer::after {
+        background-color: #569cd6;
+        height: 100%;
+    }
+
+    .right-pane {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .right-pane.hidden {
+        display: none;
+    }
+
+    /* top right window */
+    .image-pane {
+        flex: 1;
+        min-height: 0;
+        background-color: #1f1f1f;
+        border: 1px solid #2b2b2b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        color: #6e7681;
+    }
+
+    .image-pane img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }
+
+    /* bottom right window */
+    .console-pane {
+        flex: 1;
+        min-height: 0;
     }
 
     :global(.CodeMirror) {
-        height: 80vh;
+        height: 100% !important;
         border: 1px solid #2b2b2b;
         background-color: #1f1f1f !important;
         color: #cccccc !important;
@@ -198,37 +324,30 @@
         color: #569cd6 !important;
     }
 
-    /* define, lambda, cond */
     :global(.cm-builtin) {
         color: #569cd6 !important;
     }
 
-    /* +, *, - */
     :global(.cm-def) {
         color: #dcdcaa !important;
     }
 
-    /* function names */
     :global(.cm-variable) {
         color: #9cdcfe !important;
     }
 
-    /* parameters & variables */
     :global(.cm-number) {
         color: #b5cea8 !important;
     }
 
-    /* 100, 106.25, 0 */
     :global(.cm-string) {
         color: #ce9178 !important;
     }
 
-    /* "strings" */
     :global(.cm-atom) {
         color: #569cd6 !important;
     }
 
-    /* #t, #f */
     :global(.cm-bracket-0) {
         color: #ffd700 !important;
     }
