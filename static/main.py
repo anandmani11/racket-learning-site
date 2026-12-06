@@ -3,6 +3,13 @@ from primitives import create_global_env
 from interpreter import clean_data, eval_exp
 import js # type: ignore
 
+def is_error(error):
+    errors = [ValueError, SyntaxError, KeyError]
+    for each in errors:
+        if isinstance(error, each):
+            return True
+    return False
+
 def test_file(tests, env):
     failed_tests = {}
     for test in tests:
@@ -25,7 +32,7 @@ def run_code(raw_code):
     for exp in logic:
         evaluated = eval_exp(exp, env)
         if (evaluated != None):
-            if (isinstance(evaluated, ValueError)):
+            if (is_error(evaluated)):
                 errors.append(evaluated)
             else:
                 eval_outputs.append(evaluated)

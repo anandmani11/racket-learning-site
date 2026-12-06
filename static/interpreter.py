@@ -90,10 +90,12 @@ def eval_exp(exp, env):
         try:
             res = env[val]
             if mode == "bsl" and (isinstance(res, Closure) or callable(res)):
-                raise ValueError(f"{val}: expected a function call, but there is no open parenthesis before this function")
+                # raise ValueError(f"{val}: expected a function call, but there is no open parenthesis before this function")
+                return ValueError(f"{val}: expected a function call, but there is no open parenthesis before this function")
             return res
         except KeyError:
-            raise ValueError(f"Unknown expression: {exp}")
+            #raise ValueError(f"Unknown expression: {exp}")
+            return ValueError(f"Unknown expression: {exp}")
     elif isinstance(exp, sexpdata.Quoted):
         return exp.x 
     elif is_number(exp) or isinstance(exp, (str, bool)):
@@ -108,15 +110,18 @@ def eval_exp(exp, env):
 
         elif is_sym(first, 'define-struct'):
             if len(exp) != 3 or not isinstance(exp[1], sexpdata.Symbol) or not isinstance(exp[2], list):
-                raise SyntaxError("define-struct: expected a structure name and a list of field names")
-            
+                #raise SyntaxError("define-struct: expected a structure name and a list of field names")
+                return SyntaxError("define-struct: expected a structure name and a list of field names")
+
             struct_name = exp[1].value()
             field_names = [f.value() for f in exp[2]]
 
             def make_constructor(s_name, f_names):
                 def constructor(*args):
                     if len(args) != len(f_names):
-                        raise ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
+                        #raise ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
+                        return ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
+
                     return StructInstance(s_name, dict(zip(f_names, args)))
                 return constructor
 
@@ -125,7 +130,8 @@ def eval_exp(exp, env):
             def make_predicate(s_name):
                 def predicate(*args):
                     if len(args) != 1:
-                        raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        #raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        return KeyError(f"Expected 1 Arg, Recieved {len(args)}")
                     return isinstance(args[0], StructInstance) and args[0].type == s_name
                 return predicate
 
@@ -134,9 +140,11 @@ def eval_exp(exp, env):
             def make_selectors(s_name, f_name):
                 def selector(*args):
                     if len(args) != 1:
-                        raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        #raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        return KeyError(f"Expected 1 Arg, Recieved {len(args)}")
                     if not isinstance(args[0], StructInstance) or args[0].type != s_name:
-                        raise ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
+                        #raise ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
+                        return ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
                     return args[0].fields[f_name]
                 return selector
 
@@ -147,9 +155,11 @@ def eval_exp(exp, env):
 
         elif is_sym(first, 'local'):
             if mode == "bsl":
-                raise ValueError("Local not supported in BSL") 
+                #raise ValueError("Local not supported in BSL") 
+                return ValueError("Local not supported in BSL")
             if len(exp) != 3 or not isinstance(exp[1], list):
-                raise SyntaxError("Incorrect Local Syntax")
+                #raise SyntaxError("Incorrect Local Syntax")
+                return SyntaxError("Incorrect Local Syntax")
             local_env = env.copy()
             for definition in exp[1]:
                 eval_exp(definition, local_env)
@@ -167,13 +177,15 @@ def eval_exp(exp, env):
                 if mode == "bsl":
                     for arg in func_args:
                         if arg in env and (isinstance(env[arg], Closure) or callable(env[arg])):
-                            raise ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
+                            #raise ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
+                            return ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
                 env[func_name] = Closure(func_args, body, env)
             elif isinstance(exp[1], sexpdata.Symbol) and len(exp) == 3:
                 var_name = exp[1].value()
                 env[var_name] = eval_exp(exp[2], env)
             else:
-                raise SyntaxError(f"define: invalid syntax in {exp}")
+                #raise SyntaxError(f"define: invalid syntax in {exp}")
+                return SyntaxError(f"define: invalid syntax in {exp}")
 
     
         elif is_sym(first, 'cond'):
@@ -181,7 +193,8 @@ def eval_exp(exp, env):
                 question, answer = branch
                 if is_sym(question, 'else') or eval_exp(question, env):
                     return eval_exp(answer, env)
-            raise ValueError(f"All Cond Branches False")
+            #raise ValueError(f"All Cond Branches False")
+            return ValueError(f"All Cond Branches False")
 
         elif is_sym(first, 'if'):
             return eval_exp(exp[2], env) if eval_exp(exp[1], env) else eval_exp(exp[3], env)
@@ -190,7 +203,8 @@ def eval_exp(exp, env):
             for arg in rest:
                 val = eval_exp(arg, env)
                 if not isinstance(val, bool):
-                    raise ValueError(f"and: expected a boolean, given {val}")
+                    #raise ValueError(f"and: expected a boolean, given {val}")
+                    return ValueError(f"and: expected a boolean, given {val}")
                 if not val:
                     return False
             return True
@@ -199,7 +213,8 @@ def eval_exp(exp, env):
             for arg in rest:
                 val = eval_exp(arg, env)
                 if not isinstance(val, bool):
-                    raise ValueError(f"or: expected a boolean, given {val}")
+                    #raise ValueError(f"or: expected a boolean, given {val}")
+                    return ValueError(f"or: expected a boolean, given {val}")
                 if val:
                     return True
             return False
@@ -218,15 +233,18 @@ def eval_exp(exp, env):
             args = [eval_exp(arg, env) for arg in rest]
             return apply_func(func, args)
     else:
-        raise ValueError("Cannot evaluate empty list ()")
+        #raise ValueError("Cannot evaluate empty list ()")
+        return ValueError("Cannot evaluate empty list ()")
 
 # applies either a primitive or user-defined function to a set of arguments
 def apply_func(func, values):
     if is_number(func) or isinstance(func, (str, bool)):
-        raise ValueError(f"Requires Closure or Primitive, Given: {func}")
+        #raise ValueError(f"Requires Closure or Primitive, Given: {func}")
+        return ValueError(f"Requires Closure or Primitive, Given: {func}")
     elif isinstance(func, Closure):
         if len(values) != len(func.args):
-            raise ValueError(f"Function needed: {len(func.args)}, Recieved: {len(values)}")
+            #raise ValueError(f"Function needed: {len(func.args)}, Recieved: {len(values)}")
+            return ValueError(f"Function needed: {len(func.args)}, Recieved: {len(values)}")
         else:
             local_env = func.env.copy()
             local_env.update(zip(func.args, values))
@@ -234,7 +252,8 @@ def apply_func(func, values):
     elif callable(func):
         return func(*values)
     else:
-        raise ValueError(f"Unknown expression: {func}")
+        #raise ValueError(f"Unknown expression: {func}")
+        return ValueError(f"Unknown expression: {func}")
 
 
 
