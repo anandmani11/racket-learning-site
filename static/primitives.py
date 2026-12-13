@@ -1,5 +1,6 @@
 import math
-import sexpdata
+from racket_parser import Symbol
+from racket_image import RacketImage, circle
 
 # Primitive Function Definitions
 
@@ -92,12 +93,10 @@ def foldr(op, base, lst):
     if len(lst) == 0:
         return base
     else:
-        return foldr(op, op(base, lst[0]), lst[1:])
+        return op(lst[0], foldr(op, base, lst[1:]))
 
 def racket_map(op, lst):
-    for i in range(len(lst)):
-        lst[i] = op(lst[i])
-    return lst
+    return [op(x) for x in lst]
 
 def racket_filter(condition, lst):
     new_lst = []
@@ -123,12 +122,12 @@ def create_global_env():
         'remainder' : lambda a,b : -1 * (a % b) if a < 0 else a % b,
         'number->string' : number_to_string,
         'string->number' : string_to_number,
-        'string?': lambda a: isinstance(a, str) and not isinstance(a, sexpdata.Symbol),
-        'symbol?': lambda a: isinstance(a, sexpdata.Symbol),
+        'string?': lambda a: isinstance(a, str) and not isinstance(a, Symbol),
+        'symbol?': lambda a: isinstance(a, Symbol),
         'number?': lambda a : is_number(a),
         'boolean?': lambda a : isinstance(a, bool),
-        'string=?': lambda *args: equal_huh(lambda x: isinstance(x, str) and not isinstance(x, sexpdata.Symbol), args),
-        'symbol=?': lambda *args: equal_huh(lambda x: isinstance(x, sexpdata.Symbol), args),
+        'string=?': lambda *args: equal_huh(lambda x: isinstance(x, str) and not isinstance(x, Symbol), args),
+        'symbol=?': lambda *args: equal_huh(lambda x: isinstance(x, Symbol), args),
         'equal?': lambda *args: equal_huh(lambda x: True, args),
         'string-append' : string_append,
         'even?' : lambda a : (a % 2) == 0,
@@ -149,5 +148,6 @@ def create_global_env():
         'add1' : lambda a : a + 1,
         'sub1' : lambda a : a - 1,
         'round' : lambda a : int(a),
-        'length' : lambda lst : len(lst)
+        'length' : lambda lst : len(lst),
+        'circle' : circle
     }

@@ -2,16 +2,20 @@
     import { onMount } from "svelte";
 
     let editorTextarea: HTMLTextAreaElement;
-    let outputTextArea: HTMLTextAreaElement;
+    type ConsoleItem = { type: "text" | "image"; value: string };
+    let consoleItems = $state<ConsoleItem[]>([]);
+    let consoleTests = $state<string[]>([]);
+    let consoleErrors = $state<string[]>([]);
     let workspaceEl: HTMLDivElement;
     let editor: any;
-    let output: any;
 
     let showOutput = $state(false);
     let outputImage = $state<string | null>(null);
 
     let editorWidthPct = $state(50);
     let isDragging = $state(false);
+
+    let animationRunning = $state(false);
 
     onMount(() => {
         const CodeMirror = (window as any).CodeMirror;
@@ -25,25 +29,12 @@
             tabSize: 2,
         });
 
-        output = CodeMirror.fromTextArea(outputTextArea, {
-            mode: "scheme",
-            lineNumbers: true,
-            lineNumberFormatter: () => ">",
-            matchBrackets: true,
-            autoCloseBrackets: true,
-            indentUnit: 2,
-            tabSize: 2,
-            readOnly: "nocursor",
-        });
-
         editor.setSize("100%", "100%");
-        output.setSize("100%", "100%");
     });
 
     function refreshEditors() {
         setTimeout(() => {
             editor?.refresh();
-            if (showOutput) output?.refresh();
         }, 0);
     }
 
@@ -67,7 +58,6 @@
         // clamp between 15%, 85%
         editorWidthPct = Math.min(85, Math.max(15, newPct));
         editor?.refresh();
-        output?.refresh();
     }
 
     function stopDrag() {
@@ -89,280 +79,24 @@
             return;
         }
 
-        const result = run_code(code).toJs();
-        const [evalOutputs, testOutputs, errors, imageResult] = result;
+        const result = run_code(code).toJs({
+            dict_converter: Object.fromEntries,
+        });
+        const [
+            evalOutputs = [],
+            testOutputs = [],
+            errors = [],
+            imageResult = null,
+            isAnimRunning = false,
+        ] = result;
+
+        consoleItems = evalOutputs;
+        consoleTests = testOutputs;
+        consoleErrors = errors;
         outputImage = imageResult || null;
-
-        let outputTextTest = ``;
-        let outputTextOutput = `\nOutputs:\n`;
-        let outputTextErrors = ``;
-
-        if (errors.length > 0) {
-            for (const error of errors) {
-                outputTextErrors += `${error}\n\n`;
-            }
-            output.setValue(outputTextErrors);
-        } else {
-            for (const test of testOutputs) {
-                outputTextTest += `${test}\n`;
-            }
-
-            for (const out of evalOutputs) {
-                outputTextOutput += `\n${out}`;
-            }
-
-            output.setValue(outputTextTest + outputTextOutput);
-        }
-
+        animationRunning = Boolean(isAnimRunning);
         showOutput = true;
+
         refreshEditors();
     }
 </script>
-
-<svelte:window onmousemove={onMouseMove} onmouseup={stopDrag} />
-
-<svelte:head>
-    <title>Racket Learning</title>
-</svelte:head>
-
-<h1 class="head">Write Something Intellectual:</h1>
-
-<div class="controls">
-    <button id="run" onclick={handleRun}>Run</button>
-    <button id="closeOutput" onclick={toggleOutput}>
-        {showOutput ? "X" : "[]"}
-    </button>
-</div>
-
-<div class="workspace" class:dragging={isDragging} bind:this={workspaceEl}>
-    <div
-        class="editor-pane"
-        style:flex={showOutput ? `0 0 ${editorWidthPct}%` : "1 1 100%"}
-    >
-        <textarea bind:this={editorTextarea} id="racket-editor">
-(define (factorial n)
-  (cond
-    [(= n 0) 1]
-    [else (* n (factorial (- n 1)))]))
-(check-expect (factorial 0) 1)
-(check-expect (factorial 5) 120)
-
-(factorial 3)
-(factorial 12)
-        </textarea>
-    </div>
-
-    {#if showOutput}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-            class="resizer"
-            role="separator"
-            aria-orientation="vertical"
-            onmousedown={startDrag}
-        ></div>
-    {/if}
-
-    <div class="right-pane" class:hidden={!showOutput}>
-        <div class="image-pane">
-            {#if outputImage}
-                <img src={outputImage} alt="Racket Graphic Output" />
-            {:else}
-                <span class="placeholder">Image Output</span>
-            {/if}
-        </div>
-
-        <div class="console-pane">
-            <textarea readonly bind:this={outputTextArea}></textarea>
-        </div>
-    </div>
-</div>
-
-<svelte:element this="script" type="py" src="./main.py" config="./pyscript.toml"
-></svelte:element>
-
-<style>
-    :global(body) {
-        margin: 0;
-        padding: 20px;
-        background-color: #181818;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-            sans-serif;
-        width: 100%;
-        box-sizing: border-box;
-    }
-
-    .head {
-        color: #cccccc;
-        margin-top: 0;
-    }
-
-    .controls {
-        display: flex;
-        gap: 1rem;
-        align-items: center;
-        margin-bottom: 1rem;
-    }
-
-    /* Main split container */
-    .workspace {
-        display: flex;
-        height: 80vh;
-        width: 100%;
-    }
-
-    /* Prevent accidental text selection while dragging */
-    .workspace.dragging {
-        user-select: none;
-        cursor: col-resize;
-    }
-
-    .editor-pane {
-        min-width: 0;
-        height: 100%;
-    }
-
-    /* Draggable divider */
-    .resizer {
-        width: 10px;
-        margin: 0 3px;
-        cursor: col-resize;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-    }
-
-    /* Subtle visual handle inside the resizer */
-    .resizer::after {
-        content: "";
-        width: 2px;
-        height: 36px;
-        background-color: #3c3c3c;
-        border-radius: 2px;
-        transition:
-            background-color 0.15s,
-            height 0.15s;
-    }
-
-    .resizer:hover::after,
-    .workspace.dragging .resizer::after {
-        background-color: #569cd6;
-        height: 100%;
-    }
-
-    .right-pane {
-        flex: 1;
-        min-width: 0;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        gap: 1rem;
-    }
-
-    .right-pane.hidden {
-        display: none;
-    }
-
-    /* top right window */
-    .image-pane {
-        flex: 1;
-        min-height: 0;
-        background-color: #1f1f1f;
-        border: 1px solid #2b2b2b;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: auto;
-        color: #6e7681;
-    }
-
-    .image-pane img {
-        max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-    }
-
-    /* bottom right window */
-    .console-pane {
-        flex: 1;
-        min-height: 0;
-    }
-
-    :global(.CodeMirror) {
-        height: 100% !important;
-        border: 1px solid #2b2b2b;
-        background-color: #1f1f1f !important;
-        color: #cccccc !important;
-        font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
-        font-size: 15px;
-        line-height: 1.5;
-    }
-
-    :global(.CodeMirror-gutters) {
-        background-color: #1f1f1f !important;
-        border-right: none !important;
-        padding-right: 8px;
-    }
-
-    :global(.CodeMirror-linenumber) {
-        color: #6e7681 !important;
-    }
-
-    :global(.CodeMirror-cursor) {
-        border-left: 1.5px solid #aeafad !important;
-    }
-
-    :global(.CodeMirror-selected) {
-        background-color: #264f78 !important;
-    }
-
-    :global(.cm-comment) {
-        color: #6a9955 !important;
-    }
-
-    :global(.cm-keyword) {
-        color: #569cd6 !important;
-    }
-
-    :global(.cm-builtin) {
-        color: #569cd6 !important;
-    }
-
-    :global(.cm-def) {
-        color: #dcdcaa !important;
-    }
-
-    :global(.cm-variable) {
-        color: #9cdcfe !important;
-    }
-
-    :global(.cm-number) {
-        color: #b5cea8 !important;
-    }
-
-    :global(.cm-string) {
-        color: #ce9178 !important;
-    }
-
-    :global(.cm-atom) {
-        color: #569cd6 !important;
-    }
-
-    :global(.cm-bracket-0) {
-        color: #ffd700 !important;
-    }
-
-    :global(.cm-bracket-1) {
-        color: #da70d6 !important;
-    }
-
-    :global(.cm-bracket-2) {
-        color: #179fff !important;
-    }
-
-    :global(.CodeMirror-matchingbracket) {
-        background-color: rgba(255, 215, 0, 0.15) !important;
-        outline: 1px solid #888888;
-        font-weight: bold;
-    }
-</style>

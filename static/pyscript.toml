@@ -1,5 +1,5 @@
-packages = ["sexpdata"]
-
 [files]
-"./primitives.py" = "./primitives.py"
-"./interpreter.py" = "./interpreter.py"
+"./primitives.py" = "primitives.py"
+"./interpreter.py" = "interpreter.py"
+"./racket_parser.py" = "racket_parser.py"
+"./racket_image.py" = "racket_image.py"

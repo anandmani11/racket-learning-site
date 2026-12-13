@@ -1,64 +1,51 @@
 from pathlib import Path
-import sexpdata
+import primitives
 from primitives import is_number
+from racket_parser import parse, AtomNode, Symbol, ListNode, strip_comments, tokenizer
 import math
+import base64
+from urllib.parse import quote
+from racket_image import RacketImage
 
 mode = "isl"
+running_animation = False
 
-# Utility
-# sees if something is a Sexpdata symbol
-def is_sym(x, name=None) -> bool:
-    if not isinstance(x, sexpdata.Symbol):
+def is_sym(node, name=None) -> bool:
+    if not isinstance(node, AtomNode) or not isinstance(node.value, Symbol):
         return False
-    return True if name is None else x.value() == name
+    return True if name is None else node.value == name
 
-# Lexer, Parser, Cleaning Data
-# Turns Sexpdata library items into normal python lists
-def normalize(node):
-    if isinstance(node, sexpdata.Brackets):
-        return [normalize(item) for item in node.I]
-    elif isinstance(node, list):
-        return [normalize(item) for item in node]
-    else:
-        return node
+def ast_to_datum(node):
+    if isinstance(node, AtomNode):
+        return node.value
+    elif isinstance(node, ListNode):
+        return [ast_to_datum(el) for el in node.elements]
+    return node
 
-# Debug
-# print_logic : [List-of Exp] -> Void
-# prints out the logic part of the code
-def print_logic(logic):
-    for exp in logic:
-        print(repr(exp))
-        print(len(exp))
-
-# print_tests : [List-of Exp]  -> Void
-# prints out the test part of the code
-def print_tests(tests):
-    for exp in tests:
-        print(repr(exp))
-        print()
-
-        
-# Given raw data, outputs cleaned and parsed data   
 def clean_data(raw_code):
-    clean_lines = [
-        line for line in raw_code.splitlines()
-        if not line.strip().startswith("#lang")
-    ]
-    clean_code = "\n".join(clean_lines)
+    no_comments = strip_comments(raw_code)
+    tokens = tokenizer(no_comments)
+    parsed_nodes = parse(tokens)
 
     tests = []
     logic = []
 
-    for exp in [normalize(exp) for exp in sexpdata.parse(clean_code)]:
-        if is_sym(exp[0], 'check-expect'):
-            tests.append(exp)
+    for node in parsed_nodes:
+        if isinstance(node, ListNode) and node.elements and is_sym(node.elements[0], 'check-expect'):
+            tests.append(node)
         else:
-            logic.append(exp)
+            logic.append(node)
 
-    # print_logic(logic)
     return [logic, tests]
 
 
+
+class RacketRuntimeError(Exception):
+    def __init__(self, message, line):
+        super().__init__(f"[Line {line}] {message}")
+        self.line = line
+
+        
 # User-created definition that includes arguments, its body, 
 # and the environment it was created in
 class Closure:
@@ -79,49 +66,51 @@ class StructInstance:
             and self.fields == other.fields
         )
 
+    
 # given any SExpr, evaluates and returns what you should do with it
-def eval_exp(exp, env):
-    if isinstance(exp, sexpdata.Symbol):
-        val = exp.value()
-        if val == "#t" or val == "#true":
-            return True
-        elif val == "#f" or val == "#false":
-            return False
-        try:
+def eval_exp(node, env):
+    if isinstance(node, AtomNode):
+        val = node.value
+        if isinstance(val, Symbol):
+            if val not in env:
+                raise RacketRuntimeError(f"Unknown identifier: {val}", node.line)
             res = env[val]
             if mode == "bsl" and (isinstance(res, Closure) or callable(res)):
-                # raise ValueError(f"{val}: expected a function call, but there is no open parenthesis before this function")
-                return ValueError(f"{val}: expected a function call, but there is no open parenthesis before this function")
+                raise RacketRuntimeError(
+                    f"{val}: expected a function call, but there is no open parenthesis before this function",
+                    node.line
+                )
             return res
-        except KeyError:
-            #raise ValueError(f"Unknown expression: {exp}")
-            return ValueError(f"Unknown expression: {exp}")
-    elif isinstance(exp, sexpdata.Quoted):
-        return exp.x 
-    elif is_number(exp) or isinstance(exp, (str, bool)):
-        return exp
-    elif isinstance(exp, list) and exp:
-        first, *rest = exp
-    
+        return val
+    elif isinstance(node, ListNode) and node:
+        if not node.elements:
+            raise RacketRuntimeError("Cannot evaluate empty list ()", node.line)
+
+        first, *rest = node.elements
+
         if is_sym(first, 'require'):
             return None
+
         elif is_sym(first, 'quote'):
-            return exp[1]
+            if len(node.elements) != 2:
+                raise RacketRuntimeError("quote: expected 1 argument", node.line)
+            return ast_to_datum(node.elements[1])
 
         elif is_sym(first, 'define-struct'):
-            if len(exp) != 3 or not isinstance(exp[1], sexpdata.Symbol) or not isinstance(exp[2], list):
-                #raise SyntaxError("define-struct: expected a structure name and a list of field names")
-                return SyntaxError("define-struct: expected a structure name and a list of field names")
+            if (
+                len(node.elements) != 3
+                or not is_sym(node.elements[1])
+                or not isinstance(node.elements[2], ListNode)
+            ):
+                raise RacketRuntimeError("define-struct: expected a structure name and a list of field names", node.line)
 
-            struct_name = exp[1].value()
-            field_names = [f.value() for f in exp[2]]
+            struct_name = node.elements[1].value
+            field_names = [f.value for f in node.elements[2].elements]
 
             def make_constructor(s_name, f_names):
                 def constructor(*args):
                     if len(args) != len(f_names):
-                        #raise ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
-                        return ValueError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}")
-
+                        raise RacketRuntimeError(f"make-{s_name}: expects {len(f_names)} arguments, given {len(args)}", node.line)
                     return StructInstance(s_name, dict(zip(f_names, args)))
                 return constructor
 
@@ -130,8 +119,7 @@ def eval_exp(exp, env):
             def make_predicate(s_name):
                 def predicate(*args):
                     if len(args) != 1:
-                        #raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
-                        return KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        raise RacketRuntimeError(f"Expected 1 Arg, Recieved {len(args)}", node.line)
                     return isinstance(args[0], StructInstance) and args[0].type == s_name
                 return predicate
 
@@ -140,11 +128,9 @@ def eval_exp(exp, env):
             def make_selectors(s_name, f_name):
                 def selector(*args):
                     if len(args) != 1:
-                        #raise KeyError(f"Expected 1 Arg, Recieved {len(args)}")
-                        return KeyError(f"Expected 1 Arg, Recieved {len(args)}")
+                        raise RacketRuntimeError(f"Expected 1 Arg, Recieved {len(args)}", node.line)
                     if not isinstance(args[0], StructInstance) or args[0].type != s_name:
-                        #raise ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
-                        return ValueError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}")
+                        raise RacketRuntimeError(f"{s_name}-{f_name}: expects a {s_name}, given {args[0]}", node.line)
                     return args[0].fields[f_name]
                 return selector
 
@@ -155,56 +141,55 @@ def eval_exp(exp, env):
 
         elif is_sym(first, 'local'):
             if mode == "bsl":
-                #raise ValueError("Local not supported in BSL") 
-                return ValueError("Local not supported in BSL")
-            if len(exp) != 3 or not isinstance(exp[1], list):
-                #raise SyntaxError("Incorrect Local Syntax")
-                return SyntaxError("Incorrect Local Syntax")
+                raise RacketRuntimeError("Local not supported in BSL", node.line) 
+            if len(node.elements) != 3 or not isinstance(node.elements[1], ListNode):
+                raise RacketRuntimeError("Incorrect Local Syntax", node.line)
             local_env = env.copy()
-            for definition in exp[1]:
+            for definition in node.elements[1].elements:
                 eval_exp(definition, local_env)
-            return eval_exp(exp[2], local_env)
+            return eval_exp(node.elements[2], local_env)
 
         elif is_sym(first, 'λ') or is_sym(first, 'lambda'):
-            return Closure(exp[1], exp[2], env)
+            if len(node.elements) != 3 or not isinstance(node.elements[1], ListNode):
+                raise RacketRuntimeError("lambda: invalid syntax", node.line)
+            params = [p.value for p in node.elements[1].elements]
+            return Closure(params, node.elements[2], env)
+
         
         elif is_sym(first, 'define'):
-            if isinstance(exp[1], list) and len(exp) == 3:
-                header = exp[1]
-                func_name = header[0].value()
-                func_args = [param.value() for param in header[1:]]
-                body = exp[2]
+            if isinstance(node.elements[1], ListNode) and len(node.elements) == 3:
+                header = node.elements[1].elements
+                func_name = header[0].value
+                func_args = [param.value for param in header[1:]]
+                body = node.elements[2]
                 if mode == "bsl":
                     for arg in func_args:
                         if arg in env and (isinstance(env[arg], Closure) or callable(env[arg])):
-                            #raise ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
-                            return ValueError(f"{arg}: this name was defined previously and cannot be re-defined")
+                            raise RacketRuntimeError(f"{arg}: this name was defined previously and cannot be re-defined", node.line)
                 env[func_name] = Closure(func_args, body, env)
-            elif isinstance(exp[1], sexpdata.Symbol) and len(exp) == 3:
-                var_name = exp[1].value()
-                env[var_name] = eval_exp(exp[2], env)
+            elif isinstance(node.elements[1], AtomNode) and len(node.elements) == 3:
+                var_name = node.elements[1].value
+                env[var_name] = eval_exp(node.elements[2], env)
             else:
-                #raise SyntaxError(f"define: invalid syntax in {exp}")
-                return SyntaxError(f"define: invalid syntax in {exp}")
+                raise RacketRuntimeError(f"define: invalid syntax in {node.elements}", node.line)
 
-    
         elif is_sym(first, 'cond'):
             for branch in rest:
-                question, answer = branch
+                if not isinstance(branch, ListNode) or len(branch.elements) != 2:
+                    raise RacketRuntimeError("cond: expected [question answer] clause", branch.line)
+                question, answer = branch.elements
                 if is_sym(question, 'else') or eval_exp(question, env):
                     return eval_exp(answer, env)
-            #raise ValueError(f"All Cond Branches False")
-            return ValueError(f"All Cond Branches False")
+            raise RacketRuntimeError("All Cond Branches False", node.line)
 
         elif is_sym(first, 'if'):
-            return eval_exp(exp[2], env) if eval_exp(exp[1], env) else eval_exp(exp[3], env)
+            return eval_exp(node.elements[2], env) if eval_exp(node.elements[1], env) else eval_exp(node.elements[3], env)
         
         elif is_sym(first, 'and'):
             for arg in rest:
                 val = eval_exp(arg, env)
                 if not isinstance(val, bool):
-                    #raise ValueError(f"and: expected a boolean, given {val}")
-                    return ValueError(f"and: expected a boolean, given {val}")
+                    raise RacketRuntimeError(f"and: expected a boolean, given {val}", node.line)
                 if not val:
                     return False
             return True
@@ -213,47 +198,51 @@ def eval_exp(exp, env):
             for arg in rest:
                 val = eval_exp(arg, env)
                 if not isinstance(val, bool):
-                    #raise ValueError(f"or: expected a boolean, given {val}")
-                    return ValueError(f"or: expected a boolean, given {val}")
+                    raise RacketRuntimeError(f"or: expected a boolean, given {val}", node.line)
                 if val:
                     return True
             return False
         else:
-            if isinstance(first, sexpdata.Symbol):
-                func_name = first.value()
+            if isinstance(first, AtomNode):
+                func_name = first.value
                 if func_name not in env:
-                    #raise ValueError(f"{func_name}: This function has not been defined")
-                    return ValueError(f"{func_name}: This function has not been defined")
+                    raise RacketRuntimeError(f"{func_name}: This function has not been defined", node.line)
                 else:
                     func = env[func_name]
             else:
                 if mode == "bsl":
-                    raise ValueError(f"function call: expected a function after the open parenthesis, but found {first}")
+                    raise RacketRuntimeError(f"function call: expected a function after the open parenthesis, but found {first}", node.line)
                 func = eval_exp(first, env)
             args = [eval_exp(arg, env) for arg in rest]
-            return apply_func(func, args)
+            return apply_func(func, args, node.line)
     else:
-        #raise ValueError("Cannot evaluate empty list ()")
-        return ValueError("Cannot evaluate empty list ()")
+        if isinstance(first, AtomNode):
+            func_name = first.value
+            if func_name not in env:
+                raise RacketRuntimeError(f"{func_name}: This function has not been defined", node.line)
+        raise RacketRuntimeError("Cannot evaluate empty list ()", node.line)
 
 # applies either a primitive or user-defined function to a set of arguments
-def apply_func(func, values):
+def apply_func(func, values, line):
     if is_number(func) or isinstance(func, (str, bool)):
-        #raise ValueError(f"Requires Closure or Primitive, Given: {func}")
-        return ValueError(f"Requires Closure or Primitive, Given: {func}")
+        raise RacketRuntimeError(f"Requires Closure or Primitive, Given: {func}", line)
     elif isinstance(func, Closure):
         if len(values) != len(func.args):
-            #raise ValueError(f"Function needed: {len(func.args)}, Recieved: {len(values)}")
-            return ValueError(f"Function needed: {len(func.args)}, Recieved: {len(values)}")
+            raise RacketRuntimeError(f"Function needed: {len(func.args)}, Received: {len(values)}", line)
         else:
             local_env = func.env.copy()
             local_env.update(zip(func.args, values))
             return eval_exp(func.body, local_env)
     elif callable(func):
-        return func(*values)
+        try:
+            return func(*values)
+        except RacketRuntimeError:
+            raise
+        except Exception as e:
+            raise RacketRuntimeError(str(e), line) from e
+
     else:
-        #raise ValueError(f"Unknown expression: {func}")
-        return ValueError(f"Unknown expression: {func}")
+        raise RacketRuntimeError(f"Unknown expression: {func}", line)
 
 
 
